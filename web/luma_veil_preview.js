@@ -94,9 +94,11 @@ function buildViewUrl(info) {
 }
 
 // ============================================================================
-// WebGL Luma Veil Shader (hexagonal chromatic dot-wave + luminance reveal
-// with pixel-space rounded-corner feathering for any image aspect ratio)
+// WebGL Luma Veil Shader — fixed 2048x2048 internal animation canvas with
+// aspect-correct cover sampling and smooth transition to the original image.
 // ============================================================================
+const ANIM_SIZE = 2048;
+
 const VS_SRC = `
   attribute vec2 a_pos;
   varying vec2 v_uv;
@@ -114,6 +116,8 @@ const FS_SRC = `
   uniform float u_time;
   uniform float u_reveal;
   uniform float u_hasImage;
+  uniform float u_imgAspect;
+  uniform float u_cardAspect;
   uniform sampler2D u_image;
 
   const float PI = 3.14159265359;
@@ -167,8 +171,9 @@ const FS_SRC = `
     return pow(clamp(s, 0.0, 1.0), 1.35);
   }
 
-  float hexDot(vec2 pxCoord, float minDim) {
-    float pitch = max(minDim / 64.0, 5.5);
+  // Exact -19 deg rotated hexagonal dot lattice scaled to the 2048x2048 canvas
+  float hexDot(vec2 pxCoord) {
+    float pitch = max(u_res.x, 1.0) / 76.5;
     float ang = radians(-19.0);
     float ca = cos(ang);
     float sa = sin(ang);
@@ -194,22 +199,32 @@ const FS_SRC = `
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
   }
 
-  float edgeFeatherMask(vec2 px, vec2 res, float revealT) {
-    float minDim = max(min(res.x, res.y), 1.0);
+  // Seam-free rounded-corner + proportional 24/666 perimeter feather in 2048x2048 space
+  float edgeFeatherMask(vec2 uv, float revealT) {
     float ease = revealT * revealT * (3.0 - 2.0 * revealT);
-    float r = mix(minDim * (94.0 / 666.0), minDim * (22.0 / 666.0), ease);
-    float feather = mix(minDim * (24.0 / 666.0), 1.5, smoothstep(0.65, 1.0, revealT));
-    float d = sdRoundedBox(px - res * 0.5, res * 0.5, r);
+    float r = mix(94.0 / 666.0, 22.0 / 666.0, ease);
+    float feather = mix(24.0 / 666.0, 0.0025, smoothstep(0.65, 1.0, revealT));
+    float d = sdRoundedBox(uv - 0.5, vec2(0.5), r);
     return 1.0 - smoothstep(-feather, 0.0, d);
+  }
+
+  // Cover-fit UV so the image never stretches while the card morphs 1:1 -> original aspect
+  vec2 coverUv(vec2 uv, float imgAspect, float cardAspect) {
+    vec2 outUv = uv - 0.5;
+    if (cardAspect > imgAspect) {
+      outUv.y *= imgAspect / max(cardAspect, 0.001);
+    } else {
+      outUv.x *= cardAspect / max(imgAspect, 0.001);
+    }
+    return clamp(outUv + 0.5, 0.0, 1.0);
   }
 
   void main() {
     vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
     vec2 px = uv * u_res;
-    float minDim = max(min(u_res.x, u_res.y), 1.0);
-    float edgeAlpha = edgeFeatherMask(px, u_res, clamp(u_reveal, 0.0, 1.0));
+    float edgeAlpha = edgeFeatherMask(uv, clamp(u_reveal, 0.0, 1.0));
 
-    float eps = 2.0 / minDim;
+    float eps = 2.0 / max(u_res.x, 1.0);
     float h0 = waveField(uv, u_time);
     float hx = (waveField(uv + vec2(eps, 0.0), u_time) - waveField(uv - vec2(eps, 0.0), u_time)) / (2.0 * eps);
     float hy = (waveField(uv + vec2(0.0, eps), u_time) - waveField(uv - vec2(0.0, eps), u_time)) / (2.0 * eps);
@@ -221,15 +236,17 @@ const FS_SRC = `
       sin(h0 * 3.1 + u.x * 4.5 - wPhase)
     ) * (0.95 * h0);
 
-    vec2 disp = vec2(hx, hy) * 0.72 + u * 2.4 + swirl * 1.15;
+    // Scale optical dispersion cleanly from 666px reference to 2048x2048
+    float dispScale = max(u_res.x, 1.0) / 666.0;
+    vec2 disp = (vec2(hx, hy) * 0.72 + u * 2.4 + swirl * 1.15) * dispScale;
 
-    float dotR = hexDot(px + disp, minDim);
-    float dotG = hexDot(px, minDim);
-    float dotB = hexDot(px - disp, minDim);
+    float dotR = hexDot(px + disp);
+    float dotG = hexDot(px);
+    float dotB = hexDot(px - disp);
 
-    float wR = waveField(uv + disp * 0.0075, u_time);
+    float wR = waveField(uv + disp * (0.0075 / dispScale), u_time);
     float wG = h0;
-    float wB = waveField(uv - disp * 0.0075, u_time);
+    float wB = waveField(uv - disp * (0.0075 / dispScale), u_time);
 
     float bg = 0.088;
     vec3 veilColor = vec3(
@@ -243,7 +260,8 @@ const FS_SRC = `
       return;
     }
 
-    vec3 img = texture2D(u_image, uv).rgb;
+    vec2 imgUv = coverUv(uv, u_imgAspect, u_cardAspect);
+    vec3 img = texture2D(u_image, imgUv).rgb;
     float luma = dot(img, vec3(0.299, 0.587, 0.114));
 
     float radialDist = length((uv - vec2(0.43, 0.50)) * vec2(0.95, 0.85));
@@ -266,7 +284,7 @@ const FS_SRC = `
     vec3 bloomGlow = vec3(1.0, 0.91, 0.80) * band * 0.68 * fadeOut;
     vec3 finalCol = baseMixed + bloomGlow + shimmerDots * veilMask * (0.28 + 0.42 * band);
 
-    finalCol = mix(finalCol, img, smoothstep(0.88, 1.0, p));
+    finalCol = mix(finalCol, img, smoothstep(0.86, 1.0, p));
     finalCol = clamp(finalCol, 0.0, 1.0);
 
     gl_FragColor = vec4(finalCol * edgeAlpha, edgeAlpha);
@@ -322,19 +340,29 @@ function createLumaVeilGL(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
+    const maxSize = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || ANIM_SIZE;
+    const renderDim = Math.min(ANIM_SIZE, maxSize);
+    canvas.width = renderDim;
+    canvas.height = renderDim;
+
     const uniforms = {
         u_res: gl.getUniformLocation(program, "u_res"),
         u_time: gl.getUniformLocation(program, "u_time"),
         u_reveal: gl.getUniformLocation(program, "u_reveal"),
         u_hasImage: gl.getUniformLocation(program, "u_hasImage"),
+        u_imgAspect: gl.getUniformLocation(program, "u_imgAspect"),
+        u_cardAspect: gl.getUniformLocation(program, "u_cardAspect"),
         u_image: gl.getUniformLocation(program, "u_image"),
     };
+    gl.uniform1f(uniforms.u_imgAspect, 1.0);
+    gl.uniform1f(uniforms.u_cardAspect, 1.0);
 
     return {
         gl,
         program,
         tex,
         uniforms,
+        renderDim,
         clear() {
             gl.clearColor(0, 0, 0, 0);
             gl.clear(gl.COLOR_BUFFER_BIT);
@@ -344,18 +372,13 @@ function createLumaVeilGL(canvas) {
             gl.bindTexture(gl.TEXTURE_2D, tex);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
             gl.uniform1f(uniforms.u_hasImage, 1.0);
+            const aspect = (img.naturalWidth || 1) / Math.max(1, img.naturalHeight || 1);
+            gl.uniform1f(uniforms.u_imgAspect, aspect);
         },
-        render(timeSec, revealT) {
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-            const cssW = Math.max(1, canvas.clientWidth || 320);
-            const cssH = Math.max(1, canvas.clientHeight || 320);
-            const cap = 720;
-            const scale = Math.min(dpr, cap / Math.max(cssW, cssH));
-            const tw = Math.max(2, Math.round(cssW * scale));
-            const th = Math.max(2, Math.round(cssH * scale));
-            if (canvas.width !== tw || canvas.height !== th) {
-                canvas.width = tw;
-                canvas.height = th;
+        render(timeSec, revealT, cardAspect = 1.0) {
+            if (canvas.width !== renderDim || canvas.height !== renderDim) {
+                canvas.width = renderDim;
+                canvas.height = renderDim;
             }
             gl.useProgram(program);
             gl.viewport(0, 0, canvas.width, canvas.height);
@@ -364,6 +387,7 @@ function createLumaVeilGL(canvas) {
             gl.uniform2f(uniforms.u_res, canvas.width, canvas.height);
             gl.uniform1f(uniforms.u_time, timeSec);
             gl.uniform1f(uniforms.u_reveal, revealT);
+            gl.uniform1f(uniforms.u_cardAspect, Math.max(0.25, Math.min(4.0, cardAspect || 1.0)));
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         },
     };
@@ -434,6 +458,7 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
     let rafId = null;
     let cssRevealTimer = null;
     let saveResetTimer = null;
+    let clearAfterFadeTimer = null;
 
     function isHostVisible() {
         const activeGraph = app.canvas?.graph;
@@ -441,10 +466,19 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
         return hostNode.graph === activeGraph;
     }
 
+    function currentCardAspect() {
+        const cw = card.clientWidth || 1;
+        const ch = card.clientHeight || 1;
+        return Math.max(0.25, Math.min(4.0, cw / Math.max(1, ch)));
+    }
+
     function fitCard() {
         const sw = Math.max(80, stage.clientWidth - 12);
         const sh = Math.max(80, stage.clientHeight - 12);
-        const aspect = Math.max(0.25, Math.min(4.0, ctrl.targetAspect || 1.0));
+        // Always keep exact 1:1 (2048x2048) animation size during idle/loading,
+        // then smoothly morph to the original image's aspect ratio on reveal/complete.
+        const useSquare = ctrl.phase === "idle" || ctrl.phase === "loading";
+        const aspect = useSquare ? 1.0 : Math.max(0.25, Math.min(4.0, ctrl.targetAspect || 1.0));
         let cw = sw;
         let ch = cw / aspect;
         if (ch > sh) {
@@ -472,14 +506,14 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
             if (ctrl.phase === "revealing") {
                 const p = Math.min(1, (now - ctrl.revealStartMs) / Math.max(200, ctrl.revealDurationMs));
                 ctrl.revealProgress = p;
-                glCtx.render(now * 0.001, p);
+                glCtx.render(now * 0.001, p, currentCardAspect());
                 if (p >= 1) {
                     ctrl.setPhase("complete");
                     return;
                 }
                 rafId = requestAnimationFrame(tick);
             } else if (ctrl.phase === "loading") {
-                glCtx.render(now * 0.001, 0.0);
+                glCtx.render(now * 0.001, 0.0, 1.0);
                 rafId = requestAnimationFrame(tick);
             }
         };
@@ -489,7 +523,7 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
     const ro = new ResizeObserver(() => {
         fitCard();
         if (isHostVisible() && (ctrl.phase === "loading" || ctrl.phase === "revealing") && glCtx && currentMode === "webgl") {
-            glCtx.render(performance.now() * 0.001, ctrl.revealProgress);
+            glCtx.render(performance.now() * 0.001, ctrl.revealProgress, currentCardAspect());
         }
     });
     ro.observe(stage);
@@ -534,6 +568,12 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
                 clearTimeout(cssRevealTimer);
                 cssRevealTimer = null;
             }
+            if (clearAfterFadeTimer) {
+                clearTimeout(clearAfterFadeTimer);
+                clearAfterFadeTimer = null;
+            }
+
+            fitCard();
 
             if (nextPhase === "idle") {
                 stopRaf();
@@ -556,6 +596,13 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
             } else if (nextPhase === "complete") {
                 stopRaf();
                 progressFill.style.width = "100%";
+                // Keep final rendered frame on canvas during the 550ms CSS cross-fade,
+                // then clear WebGL buffer cleanly once the crisp original <img> is at opacity 1.
+                if (glCtx) {
+                    clearAfterFadeTimer = setTimeout(() => {
+                        if (ctrl.phase === "complete") glCtx.clear();
+                    }, 600);
+                }
             }
         },
         flashSaved(label, title) {
@@ -580,6 +627,7 @@ function createLumaVeilView(hostNode, ctrl, { isOuter = false } = {}) {
             stopRaf();
             if (cssRevealTimer) clearTimeout(cssRevealTimer);
             if (saveResetTimer) clearTimeout(saveResetTimer);
+            if (clearAfterFadeTimer) clearTimeout(clearAfterFadeTimer);
             ro.disconnect();
         },
     };
@@ -773,7 +821,9 @@ function createLumaVeilController(sourceNode) {
                 }
                 if (data.w && data.h) {
                     ctrl.targetAspect = data.w / data.h;
-                    for (const v of ctrl.views) v.syncImage();
+                    if (ctrl.phase !== "loading" && ctrl.phase !== "idle") {
+                        for (const v of ctrl.views) v.syncImage();
+                    }
                 }
 
                 if (data.phase === "loading") {
