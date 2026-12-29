@@ -1,0 +1,427 @@
+/* ==========================================================================
+   ComfyUI-LumaVeilPreview Minimal Stylesheet
+   Clean borderless Luma Veil preview: idle when stopped, animates only while
+   running, then reveals the decoded rendered output right inside the node.
+   ========================================================================== */
+
+@property --lv-pov-w1 {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: -35%;
+}
+@property --lv-pov-w2 {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 135%;
+}
+@property --lv-pov-a1 {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: -42deg;
+}
+@property --lv-pov-a2 {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 44deg;
+}
+@property --lv-pov-disp-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 1.6px;
+}
+@property --lv-pov-disp-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0.7px;
+}
+@property --lv-pov-reveal {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: -18%;
+}
+
+.lv-pov-root {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  background: transparent;
+  color: #c8ccd2;
+  font: 11px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.lv-pov-root.lv-pov-outer {
+  min-height: 250px;
+  padding-top: 4px;
+}
+
+/* Main preview stage fills entire node cleanly */
+.lv-pov-stage {
+  flex: 1 1 auto;
+  min-height: 160px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0b0b0d;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 6px;
+  box-sizing: border-box;
+}
+
+.lv-pov-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  overflow: hidden;
+  border-radius: 26px;
+  width: 100%;
+  height: 100%;
+  transition: border-radius 0.65s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.5s ease;
+}
+
+.lv-pov-root[data-state="idle"] .lv-pov-card {
+  border-radius: 10px;
+  background: #0e0f12;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.lv-pov-root[data-state="complete"] .lv-pov-card {
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.lv-pov-loader {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+/* WebGL Canvas */
+.lv-pov-canvas {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.3s ease;
+}
+
+/* Final rendered / decoded image overlay */
+.lv-pov-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  z-index: 3;
+  transition: opacity 0.25s ease;
+}
+
+.lv-pov-root[data-mode="webgl"][data-state="complete"] .lv-pov-img {
+  opacity: 1;
+  pointer-events: auto;
+}
+.lv-pov-root[data-mode="webgl"][data-state="complete"] .lv-pov-canvas,
+.lv-pov-root[data-state="idle"] .lv-pov-canvas {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Minimal idle placeholder (zero animation while stopped) */
+.lv-pov-idle-badge {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+  color: #666c78;
+  font-size: 11px;
+  transition: opacity 0.25s ease;
+}
+.lv-pov-root:not([data-state="idle"]) .lv-pov-idle-badge {
+  opacity: 0;
+}
+
+/* Compact bottom save bar (filename prefix + Save button) */
+.lv-pov-save-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 4px;
+  box-sizing: border-box;
+}
+
+.lv-pov-prefix-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: #141519;
+  color: #dfe3ea;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.lv-pov-prefix-input:focus {
+  border-color: rgba(168, 199, 250, 0.55);
+}
+.lv-pov-prefix-input::placeholder {
+  color: #5f6673;
+}
+
+.lv-pov-save-btn {
+  flex: 0 0 auto;
+  appearance: none;
+  background: #232833;
+  color: #e4e7ec;
+  border: 1px solid rgba(168, 199, 250, 0.28);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.lv-pov-save-btn:hover:not(:disabled) {
+  background: #2e3748;
+  border-color: rgba(168, 199, 250, 0.55);
+}
+.lv-pov-save-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lv-pov-save-btn.lv-pov-saved {
+  background: #1f3b2c;
+  border-color: rgba(86, 194, 137, 0.65);
+  color: #b9f6ca;
+}
+
+/* Hover-only replay pill inside stage */
+.lv-pov-float-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 9;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.lv-pov-stage:hover .lv-pov-float-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.lv-pov-root[data-state="idle"] .lv-pov-float-actions,
+.lv-pov-root[data-state="loading"] .lv-pov-float-actions {
+  display: none;
+}
+
+.lv-pov-btn {
+  appearance: none;
+  background: rgba(18, 20, 25, 0.78);
+  backdrop-filter: blur(8px);
+  color: #e4e7ec;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 10px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.lv-pov-btn:hover {
+  background: rgba(38, 42, 52, 0.92);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* Thin progress rail visible only while running */
+.lv-pov-progress-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: rgba(255, 255, 255, 0.05);
+  z-index: 7;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.lv-pov-root[data-state="loading"] .lv-pov-progress-rail,
+.lv-pov-root[data-state="revealing"] .lv-pov-progress-rail {
+  opacity: 1;
+}
+.lv-pov-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #669df6, #a8c7fa, #f6d3a8);
+  transition: width 0.2s ease-out;
+}
+
+/* Pure CSS fallback (only if WebGL is unavailable) */
+.lv-pov-pure-css {
+  position: absolute;
+  inset: 0;
+  background: #151517;
+  overflow: hidden;
+  display: none;
+  z-index: 2;
+  animation:
+    lv-pov-wave-sweep 5s ease-in-out infinite,
+    lv-pov-disp-drift 5s ease-in-out infinite;
+  transition: opacity 0.35s ease;
+}
+.lv-pov-root[data-mode="css"] .lv-pov-pure-css {
+  display: block;
+}
+.lv-pov-root[data-mode="css"] .lv-pov-canvas {
+  display: none;
+}
+.lv-pov-root[data-state="idle"] .lv-pov-pure-css {
+  opacity: 0;
+  animation-play-state: paused;
+}
+
+.lv-pov-pure-mist {
+  position: absolute;
+  inset: -15%;
+  pointer-events: none;
+  opacity: 0.44;
+  filter: blur(28px);
+  background:
+    radial-gradient(55% 24% at 50% var(--lv-pov-w1), rgba(232, 232, 236, 0.52) 0%, rgba(175, 178, 188, 0.22) 45%, transparent 78%),
+    radial-gradient(26% 58% at var(--lv-pov-w2) 50%, rgba(234, 230, 226, 0.48) 0%, rgba(170, 174, 184, 0.18) 48%, transparent 80%);
+  transform: rotate(-14deg);
+}
+.lv-pov-dots-ambient {
+  position: absolute;
+  inset: -28%;
+  pointer-events: none;
+  opacity: 0.07;
+  transform: rotate(-19deg);
+  background-image:
+    radial-gradient(circle, #ffffff 1px, transparent 2.3px),
+    radial-gradient(circle, #ffffff 1px, transparent 2.3px);
+  background-size: 9px 15.588px;
+  background-position: 0 0, 4.5px 7.794px;
+}
+.lv-pov-dots-ch {
+  position: absolute;
+  inset: -28%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  --dot-px: 9px;
+  --dot-py: 15.588px;
+  background-image:
+    radial-gradient(circle, var(--ch-col) 1.1px, transparent 2.55px),
+    radial-gradient(circle, var(--ch-col) 1.1px, transparent 2.55px);
+  background-size: var(--dot-px) var(--dot-py);
+  background-position: 0 0, calc(var(--dot-px) * 0.5) calc(var(--dot-py) * 0.5);
+  -webkit-mask-image:
+    linear-gradient(var(--lv-pov-a1), rgba(0,0,0,0.06) calc(var(--lv-pov-w1) - 24% + var(--ch-shift)), rgba(0,0,0,0.95) calc(var(--lv-pov-w1) + var(--ch-shift)), rgba(0,0,0,0.06) calc(var(--lv-pov-w1) + 24% + var(--ch-shift))),
+    linear-gradient(var(--lv-pov-a2), rgba(0,0,0,0.04) calc(var(--lv-pov-w2) - 26% - var(--ch-shift)), rgba(0,0,0,0.85) calc(var(--lv-pov-w2) - var(--ch-shift)), rgba(0,0,0,0.04) calc(var(--lv-pov-w2) + 26% - var(--ch-shift)));
+  -webkit-mask-composite: source-over;
+  mask-image:
+    linear-gradient(var(--lv-pov-a1), rgba(0,0,0,0.06) calc(var(--lv-pov-w1) - 24% + var(--ch-shift)), rgba(0,0,0,0.95) calc(var(--lv-pov-w1) + var(--ch-shift)), rgba(0,0,0,0.06) calc(var(--lv-pov-w1) + 24% + var(--ch-shift))),
+    linear-gradient(var(--lv-pov-a2), rgba(0,0,0,0.04) calc(var(--lv-pov-w2) - 26% - var(--ch-shift)), rgba(0,0,0,0.85) calc(var(--lv-pov-w2) - var(--ch-shift)), rgba(0,0,0,0.04) calc(var(--lv-pov-w2) + 26% - var(--ch-shift)));
+  mask-composite: add;
+}
+.lv-pov-dots-r { --ch-col: rgba(255, 150, 145, 0.82); --ch-shift: -2.2%; transform: rotate(-19deg) translate(var(--lv-pov-disp-x), var(--lv-pov-disp-y)); }
+.lv-pov-dots-g { --ch-col: rgba(155, 255, 195, 0.82); --ch-shift: 0%; transform: rotate(-19deg); }
+.lv-pov-dots-b { --ch-col: rgba(150, 185, 255, 0.82); --ch-shift: 2.2%; transform: rotate(-19deg) translate(calc(var(--lv-pov-disp-x) * -1), calc(var(--lv-pov-disp-y) * -1)); }
+
+.lv-pov-pure-bloom {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(circle at 46% 48%, transparent calc(var(--lv-pov-reveal) - 10%), rgba(255, 232, 208, 0.85) calc(var(--lv-pov-reveal) + 1%), rgba(255, 248, 240, 0.55) calc(var(--lv-pov-reveal) + 7%), transparent calc(var(--lv-pov-reveal) + 20%));
+}
+.lv-pov-pure-reveal-dots {
+  position: absolute;
+  inset: -28%;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  mix-blend-mode: screen;
+  transform: rotate(-19deg);
+  background-image: radial-gradient(circle, rgba(255, 246, 235, 0.9) 1.15px, transparent 2.6px), radial-gradient(circle, rgba(255, 246, 235, 0.9) 1.15px, transparent 2.6px);
+  background-size: 9px 15.588px;
+  background-position: 0 0, 4.5px 7.794px;
+  -webkit-mask-image: radial-gradient(circle at 46% 48%, transparent calc(var(--lv-pov-reveal) - 8%), rgba(0,0,0,0.95) calc(var(--lv-pov-reveal) + 4%), rgba(0,0,0,0.5) calc(var(--lv-pov-reveal) + 24%), rgba(0,0,0,0.2) 100%);
+  mask-image: radial-gradient(circle at 46% 48%, transparent calc(var(--lv-pov-reveal) - 8%), rgba(0,0,0,0.95) calc(var(--lv-pov-reveal) + 4%), rgba(0,0,0,0.5) calc(var(--lv-pov-reveal) + 24%), rgba(0,0,0,0.2) 100%);
+}
+.lv-pov-root[data-mode="css"] .lv-pov-img {
+  opacity: 1;
+  -webkit-mask-image: radial-gradient(circle at 46% 48%, #000 0%, #000 calc(var(--lv-pov-reveal) - 10%), rgba(0,0,0,0.6) var(--lv-pov-reveal), transparent calc(var(--lv-pov-reveal) + 18%));
+  mask-image: radial-gradient(circle at 46% 48%, #000 0%, #000 calc(var(--lv-pov-reveal) - 10%), rgba(0,0,0,0.6) var(--lv-pov-reveal), transparent calc(var(--lv-pov-reveal) + 18%));
+}
+.lv-pov-root[data-mode="css"][data-state="idle"] .lv-pov-img,
+.lv-pov-root[data-mode="css"][data-state="loading"] .lv-pov-img {
+  opacity: 0;
+}
+.lv-pov-root[data-mode="css"][data-state="revealing"] .lv-pov-img {
+  animation: lv-pov-css-reveal var(--lv-pov-dur, 1280ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.lv-pov-root[data-mode="css"][data-state="revealing"] .lv-pov-pure-bloom,
+.lv-pov-root[data-mode="css"][data-state="revealing"] .lv-pov-pure-reveal-dots {
+  animation:
+    lv-pov-css-reveal var(--lv-pov-dur, 1280ms) cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    lv-pov-css-bloom-opacity var(--lv-pov-dur, 1280ms) ease-out forwards;
+}
+.lv-pov-root[data-mode="css"][data-state="complete"] .lv-pov-img {
+  opacity: 1;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.lv-pov-root[data-mode="css"][data-state="complete"] .lv-pov-pure-css {
+  opacity: 0;
+}
+
+@keyframes lv-pov-wave-sweep {
+  0%   { --lv-pov-w1: 28%;  --lv-pov-w2: -32%; --lv-pov-a1: -42deg; --lv-pov-a2: 44deg; }
+  25%  { --lv-pov-w1: 118%; --lv-pov-w2: 32%;  --lv-pov-a1: -30deg; --lv-pov-a2: 48deg; }
+  50%  { --lv-pov-w1: 135%; --lv-pov-w2: 92%;  --lv-pov-a1: -48deg; --lv-pov-a2: 42deg; }
+  75%  { --lv-pov-w1: -18%; --lv-pov-w2: 128%; --lv-pov-a1: -44deg; --lv-pov-a2: 36deg; }
+  100% { --lv-pov-w1: 28%;  --lv-pov-w2: -32%; --lv-pov-a1: -42deg; --lv-pov-a2: 44deg; }
+}
+@keyframes lv-pov-disp-drift {
+  0%, 100% { --lv-pov-disp-x: 1.7px;  --lv-pov-disp-y: 0.7px; }
+  33%      { --lv-pov-disp-x: 2.5px;  --lv-pov-disp-y: -1.1px; }
+  66%      { --lv-pov-disp-x: -1.4px; --lv-pov-disp-y: 1.8px; }
+}
+@keyframes lv-pov-css-reveal {
+  0%   { --lv-pov-reveal: -16%; }
+  100% { --lv-pov-reveal: 132%; }
+}
+@keyframes lv-pov-css-bloom-opacity {
+  0%   { opacity: 0; }
+  14%  { opacity: 1; }
+  75%  { opacity: 0.85; }
+  100% { opacity: 0; }
+}
