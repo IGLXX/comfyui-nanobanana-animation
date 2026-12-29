@@ -34,3 +34,4 @@ A minimal, GPU-friendly **ComfyUI** custom node that replaces raw noisy latent p
 - `nodes.py` — Sampling wrapper, event emission for regular & subgraph nodes, default preview suppression, and `/luma_veil/save_output` endpoint.
 - `web/luma_veil_preview.js` — WebGL Luma Veil shader, shared controller, subgraph mirroring, and bottom save bar.
 - `web/luma_veil_preview.css` — Scoped UI styles and Pure CSS fallback animation.
+- `Example Node/Example Node Workflow.json` — Ready-to-load example ComfyUI workflow.
